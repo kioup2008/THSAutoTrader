@@ -137,7 +137,7 @@ class PositionService:
         # 使用 OCR 识别图片内容
         ocr_text = self._recognize_image_with_ocr(image_path)
         if not ocr_text:
-            return False
+            raise Exception("OCR识别验证码失败")
 
         # 查找验证码输入框并输入验证码
         try:
@@ -159,7 +159,7 @@ class PositionService:
                 # 点击取消按钮
                 self._click_button(window_result, 2)
                 raise Exception("验证码输入错误")
-        return False
+        raise Exception("获取持仓失败：未找到验证码确定按钮")
 
     def _clean_digits(self, text: str) -> str:
         """清理字符串，只保留数字
