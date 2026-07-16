@@ -13,10 +13,11 @@ import requests
 import urllib3
 import threading
 from datetime import datetime, timedelta
-from flask import request, Response, jsonify
+from flask import request, Response
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 from src.util.logger import Logger
+from src.common.api_response import error_response
 
 # 禁用SSL证书验证警告
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
@@ -238,22 +239,22 @@ class ProxyService:
             with self.stats_lock:
                 self.stats['failed_requests'] += 1
             self.logger.add_log(f"代理超时: {url}")
-            return jsonify({"status": "error", "message": "请求超时"}), 504
+            return error_response("请求超时", 504)
         except requests.exceptions.ConnectionError as e:
             with self.stats_lock:
                 self.stats['failed_requests'] += 1
             self.logger.add_log(f"代理连接失败: {url}, 错误: {str(e)}")
-            return jsonify({"status": "error", "message": "连接失败,请检查网络"}), 502
+            return error_response("连接失败,请检查网络", 502)
         except requests.exceptions.RequestException as e:
             with self.stats_lock:
                 self.stats['failed_requests'] += 1
             self.logger.add_log(f"代理失败: {url}, 错误: {str(e)}")
-            return jsonify({"status": "error", "message": f"代理失败: {str(e)}"}), 502
+            return error_response(f"代理失败: {str(e)}", 502)
         except Exception as e:
             with self.stats_lock:
                 self.stats['failed_requests'] += 1
             self.logger.add_log(f"代理异常: {url}, 错误: {str(e)}")
-            return jsonify({"status": "error", "message": f"代理异常: {str(e)}"}), 500
+            return error_response(f"代理异常: {str(e)}", 500)
 
     def close(self):
         """关闭session,释放资源"""
