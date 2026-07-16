@@ -12,3 +12,7 @@ html-bak/
 html/
 dist/html/
 vue-app/
+.venv/
+.coverage
+.pytest_cache/
+__pycache__/
