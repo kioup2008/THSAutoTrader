@@ -11,8 +11,28 @@ from pywinauto.clipboard import GetData
 from config.key_config import KEY_MAP
 
 class WindowService:
+    # 网上股票交易系统主窗口标题
+    TRADING_WINDOW_TITLE = '网上股票交易系统5.0'
+
     def __init__(self):
         self.logger = Logger()
+
+    def _set_foreground_window(self, hwnd):
+        """将指定窗口设置为前台
+
+        优先使用 win32gui.SetForegroundWindow，失败时回退到 pywinauto 的 set_focus。
+        :param hwnd: 窗口句柄
+        """
+        try:
+            win32gui.SetForegroundWindow(hwnd)
+        except Exception as e:
+            self.logger.add_log(f"win32gui.SetForegroundWindow 失败，尝试使用 pywinauto.set_focus()，句柄：{hwnd}，错误：{str(e)}")
+            try:
+                from pywinauto import Application
+                app = Application(backend='uia').connect(handle=hwnd)
+                app.window(handle=hwnd).set_focus()
+            except Exception as e2:
+                raise Exception(f"设置前台窗口失败，句柄：{hwnd}，错误1：{str(e)}，错误2：{str(e2)}")
 
     def get_window_info(self, hwnd):
         """
@@ -79,16 +99,7 @@ class WindowService:
                             raise Exception("无效的窗口句柄")
                         if not win32gui.IsWindowVisible(hwnd):
                             raise Exception("窗口不可见或已关闭")
-                        try:
-                            win32gui.SetForegroundWindow(hwnd)
-                        except Exception as e:
-                            self.logger.add_log(f"win32gui.SetForegroundWindow 失败，尝试使用 pywinauto.set_focus()，句柄：{hwnd}，错误：{str(e)}")
-                            try:
-                                from pywinauto import Application
-                                app = Application(backend='uia').connect(handle=hwnd)
-                                app.window(handle=hwnd).set_focus()
-                            except Exception as e2:
-                                raise Exception(f"设置前台窗口失败，句柄：{hwnd}，错误1：{str(e)}，错误2：{str(e2)}")
+                        self._set_foreground_window(hwnd)
                 except (psutil.NoSuchProcess, psutil.AccessDenied):
                     pass
             return True
@@ -121,16 +132,7 @@ class WindowService:
                         raise Exception("无效的窗口句柄")
                     if not win32gui.IsWindowVisible(hwnd):
                         raise Exception("窗口不可见或已关闭")
-                    try:
-                        win32gui.SetForegroundWindow(hwnd)
-                    except Exception as e:
-                        self.logger.add_log(f"win32gui.SetForegroundWindow 失败，尝试使用 pywinauto.set_focus()，句柄：{hwnd}，错误：{str(e)}")
-                        try:
-                            from pywinauto import Application
-                            app = Application(backend='uia').connect(handle=hwnd)
-                            app.window(handle=hwnd).set_focus()
-                        except Exception as e2:
-                            raise Exception(f"设置前台窗口失败，句柄：{hwnd}，错误1：{str(e)}，错误2：{str(e2)}")
+                    self._set_foreground_window(hwnd)
                     return False  # 找到后立即停止枚举
             return True
 
@@ -144,16 +146,7 @@ class WindowService:
                     return hwnd_found
                 else:
                     # 如果激活失败，尝试再次设置
-                    try:
-                        win32gui.SetForegroundWindow(hwnd_found)
-                    except Exception as e:
-                        self.logger.add_log(f"win32gui.SetForegroundWindow 失败，尝试使用 pywinauto.set_focus()，句柄：{hwnd_found}，错误：{str(e)}")
-                        try:
-                            from pywinauto import Application
-                            app = Application(backend='uia').connect(handle=hwnd_found)
-                            app.window(handle=hwnd_found).set_focus()
-                        except Exception as e2:
-                            raise Exception(f"设置前台窗口失败，句柄：{hwnd_found}，错误1：{str(e)}，错误2：{str(e2)}")
+                    self._set_foreground_window(hwnd_found)
                     time.sleep(delay)
             else:
                 time.sleep(delay)
@@ -271,6 +264,31 @@ class WindowService:
                     raise Exception(f"查找窗口失败: {str(e)}")
                 time.sleep(delay)
         return None
+
+    def activate_trading_window(self, trading_path, focus_delay=0.3):
+        """激活下单交易程序并聚焦其主窗口
+
+        整合了多个数据获取接口共用的前置流程：激活交易程序、获取主窗口、
+        点击聚焦（否则快捷键会失效）。
+        :param trading_path: 下单程序完整路径
+        :param focus_delay: 点击聚焦后的等待时间（秒），默认0.3秒
+        :return: 聚焦后的交易主窗口对象
+        """
+        try:
+            self.activate_window(trading_path)
+        except Exception as e:
+            error_msg = f"激活窗口失败，请检查下单程序是否已启动并且不要进入精简模式: {str(e)}"
+            self.logger.add_log(error_msg)
+            raise Exception(error_msg)
+
+        window = self.get_target_window({'title': self.TRADING_WINDOW_TITLE})
+        if window is None:
+            raise Exception("未找到交易窗口")
+
+        # 点击窗口达到聚焦效果，否则快捷键会失效
+        window.click_input()
+        time.sleep(focus_delay)
+        return window
 
     def find_element_in_window(self, window, control_id):
         """

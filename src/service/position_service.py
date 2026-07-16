@@ -83,29 +83,65 @@ class PositionService:
             return False
         return True
 
+    def _extract_table_data(self, window_result, log_label):
+        """复制内容区域表格数据到剪切板并处理可能出现的验证码，返回格式化数据
+
+        流程: 点击内容区域 -> Ctrl+C 复制 -> 若无验证码弹窗直接读剪切板 ->
+        否则OCR识别验证码、填写、确认后再读剪切板。
+        :param window_result: 交易主窗口对象
+        :param log_label: 日志标签，如"持仓"/"今日成交"
+        :return: 格式化后的表格数据列表
+        """
+        # 点击内容区域
+        self.window_service.click_element(window_result, 1047)
+
+        self.window_service.send_key('{CTRL+C}')
+
+        # 查找验证码图片元素
+        image_result = self.window_service.find_element_in_window(window_result, 2405)
+
+        # 如果没有验证码弹窗，可以直接获取剪切板数据
+        if image_result is None:
+            data = self._get_clipboard_data()
+            self.logger.add_log(f"{log_label}数据: {data}")
+            return data
+
+        # 获取验证码图片路径并保存图片
+        image_path = self._get_captcha_image_path()
+        image_result.capture_as_image().save(image_path)
+        self.logger.add_log(f"验证码图片已保存到: {image_path}")
+
+        # 使用 OCR 识别图片内容
+        ocr_text = self._recognize_image_with_ocr(image_path)
+        if not ocr_text:
+            raise Exception("OCR识别验证码失败")
+
+        # 查找验证码输入框并输入验证码
+        try:
+            self.window_service.input_text_to_element(window_result, 2404, ocr_text)
+        except Exception as e:
+            self.logger.add_log(f"输入验证码失败: {str(e)}")
+            raise Exception(f"输入验证码失败: {str(e)}")
+
+        # 点击确定按钮
+        if self._click_button(window_result, 1):
+            # 检查验证码是否成功
+            if self._verify_captcha_input(window_result):
+                data = self._get_clipboard_data()
+                self.logger.add_log(f"{log_label}数据: {data}")
+                return data
+            else:
+                self.logger.add_log("验证码输入错误")
+                # 点击取消按钮
+                self._click_button(window_result, 2)
+                raise Exception("验证码输入错误")
+
+        raise Exception(f"获取{log_label}失败")
+
     def get_position(self):
         """获取当前持仓"""
-        # 先激活程序
-        # app_path = self.model.get_target_app()
-        # self.window_service.activate_window(app_path)
-        try:
-            # 再激活交易程序
-            trading_path = self.model.get_trading_app()
-            self.window_service.activate_window(trading_path)
-        except Exception as e:
-            self.logger.add_log(f"激活窗口失败，请检查下单程序是否已启动并且不要进入精简模式: {str(e)}")
-            raise Exception(f"激活窗口失败，请检查下单程序是否已启动并且不要进入精简模式: {str(e)}")
-        
-        # 获取目标窗口
-        window_result = self.window_service.get_target_window({'title': '网上股票交易系统5.0'})
-
-        if window_result is None:
-            raise Exception("未找到交易窗口")
-
-        #点击下窗口(达到聚焦效果，否则快捷键会失效)
-        window_result.click_input()
-
-        time.sleep(0.3)
+        trading_path = self.model.get_trading_app()
+        window_result = self.window_service.activate_trading_window(trading_path)
 
         # 先刷新数据，确保获取最新持仓信息
         self.window_service.send_key('F5')
@@ -114,52 +150,7 @@ class PositionService:
         # 快捷键操作
         self.window_service.send_key('F4')
 
-
-        # 点击内容区域
-        self.window_service.click_element(window_result, 1047)
-        
-        self.window_service.send_key('{CTRL+C}')
-        # 查找验证码图片元素
-        image_result = self.window_service.find_element_in_window(window_result, 2405)
-        #image_result如果为none，则直接获取剪切板数据
-        if image_result is None:
-            # 如果没有验证码弹窗，可以直接获取剪切板数据
-            data = self._get_clipboard_data()
-            self.logger.add_log(f"剪切板数据1: {data}")
-            return data
-
-        # 获取验证码图片路径
-        image_path = self._get_captcha_image_path()
-        # 保存图片
-        image_result.capture_as_image().save(image_path)
-        self.logger.add_log(f"验证码图片已保存到: {image_path}")
-
-        # 使用 OCR 识别图片内容
-        ocr_text = self._recognize_image_with_ocr(image_path)
-        if not ocr_text:
-            return False
-
-        # 查找验证码输入框并输入验证码
-        try:
-            self.window_service.input_text_to_element(window_result, 2404, ocr_text)
-        except Exception as e:
-            self.logger.add_log(f"输入验证码失败: {str(e)}")
-            raise Exception(f"输入验证码失败: {str(e)}")
-        
-        # 点击确定按钮
-        if self._click_button(window_result, 1):
-            # 检查验证码是否成功
-            if self._verify_captcha_input(window_result):
-                # 获取剪切板数据
-                data = self._get_clipboard_data()
-                self.logger.add_log(f"剪切板数据2: {data}")
-                return data
-            else:
-                self.logger.add_log(f"验证码输入错误")
-                # 点击取消按钮
-                self._click_button(window_result, 2)
-                raise Exception("验证码输入错误")
-        return False
+        return self._extract_table_data(window_result, "持仓")
 
     def _clean_digits(self, text: str) -> str:
         """清理字符串，只保留数字
@@ -220,26 +211,8 @@ class PositionService:
     
     def get_balance(self):
         """获取资金余额"""
-        # 先激活程序
-        # app_path = self.model.get_target_app()
-        # self.window_service.activate_window(app_path)
-        try:
-            # 再激活交易程序
-            trading_path = self.model.get_trading_app()
-            self.window_service.activate_window(trading_path)
-        except Exception as e:
-            self.logger.add_log(f"激活窗口失败，请检查下单程序是否已启动并且不要进入精简模式: {str(e)}")
-            raise Exception(f"激活窗口失败，请检查下单程序是否已启动并且不要进入精简模式: {str(e)}")
-
-        # 获取目标窗口
-        window_result = self.window_service.get_target_window({'title': '网上股票交易系统5.0'})
-
-        if window_result is None:
-            raise Exception("未找到交易窗口")
-
-        #点击下窗口(达到聚焦效果，否则快捷键会失效)
-        window_result.click_input()
-        time.sleep(0.3)
+        trading_path = self.model.get_trading_app()
+        window_result = self.window_service.activate_trading_window(trading_path)
 
         # 先刷新数据，确保获取最新资金信息
         self.window_service.send_key('F5')
@@ -281,23 +254,8 @@ class PositionService:
 
     def get_today_trades(self):
         """获取当日成交"""
-        try:
-            # 激活交易程序
-            trading_path = self.model.get_trading_app()
-            self.window_service.activate_window(trading_path)
-        except Exception as e:
-            self.logger.add_log(f"激活窗口失败，请检查下单程序是否已启动并且不要进入精简模式: {str(e)}")
-            raise Exception(f"激活窗口失败，请检查下单程序是否已启动并且不要进入精简模式: {str(e)}")
-
-        # 获取目标窗口
-        window_result = self.window_service.get_target_window({'title': '网上股票交易系统5.0'})
-
-        if window_result is None:
-            raise Exception("未找到交易窗口")
-
-        # 点击窗口(达到聚焦效果，否则快捷键会失效)
-        window_result.click_input()
-        time.sleep(0.3)
+        trading_path = self.model.get_trading_app()
+        window_result = self.window_service.activate_trading_window(trading_path)
 
         # 快捷键操作进入查询界面
         self.window_service.send_key('F4')
@@ -322,50 +280,4 @@ class PositionService:
         self.window_service.send_key('F5')
         time.sleep(0.1)
 
-        # 点击内容区域
-        self.window_service.click_element(window_result, 1047)
-
-        self.window_service.send_key('{CTRL+C}')
-
-        # 查找验证码图片元素
-        image_result = self.window_service.find_element_in_window(window_result, 2405)
-
-        # 如果没有验证码弹窗，可以直接获取剪切板数据
-        if image_result is None:
-            data = self._get_clipboard_data()
-            self.logger.add_log(f"今日成交数据: {data}")
-            return data
-
-        # 获取验证码图片路径
-        image_path = self._get_captcha_image_path()
-        # 保存图片
-        image_result.capture_as_image().save(image_path)
-        self.logger.add_log(f"验证码图片已保存到: {image_path}")
-
-        # 使用 OCR 识别图片内容
-        ocr_text = self._recognize_image_with_ocr(image_path)
-        if not ocr_text:
-            raise Exception("OCR识别验证码失败")
-
-        # 查找验证码输入框并输入验证码
-        try:
-            self.window_service.input_text_to_element(window_result, 2404, ocr_text)
-        except Exception as e:
-            self.logger.add_log(f"输入验证码失败: {str(e)}")
-            raise Exception(f"输入验证码失败: {str(e)}")
-
-        # 点击确定按钮
-        if self._click_button(window_result, 1):
-            # 检查验证码是否成功
-            if self._verify_captcha_input(window_result):
-                # 获取剪切板数据
-                data = self._get_clipboard_data()
-                self.logger.add_log(f"今日成交数据: {data}")
-                return data
-            else:
-                self.logger.add_log("验证码输入错误")
-                # 点击取消按钮
-                self._click_button(window_result, 2)
-                raise Exception("验证码输入错误")
-
-        raise Exception("获取今日成交失败")
+        return self._extract_table_data(window_result, "今日成交")

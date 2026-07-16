@@ -6,6 +6,7 @@ import time
 import pyautogui
 from src.service.window_service import WindowService
 from src.service.proxy_service import ProxyService
+from src.common.api_response import success_response, error_response
 
 class FlaskApp:
     def __init__(self, host='0.0.0.0', port=5000, controller=None):
@@ -89,6 +90,18 @@ class FlaskApp:
         self.running = False
         print("请使用Ctrl+C停止服务器")
 
+    def _handle_data_request(self, fetch_func, error_label):
+        """处理"调用controller获取数据并返回"这一类接口的通用逻辑
+        Args:
+            fetch_func (callable): 获取数据的函数
+            error_label (str): 失败时的错误前缀，如"获取资金余额失败"
+        """
+        try:
+            return success_response(data=fetch_func())
+        except Exception as e:
+            self.logger.add_log(f"{error_label}: {str(e)}")
+            return error_response(f"{error_label}: {str(e)}", 500)
+
     def _run_server(self):
         try:
             # 添加更详细的启动日志
@@ -101,75 +114,27 @@ class FlaskApp:
         # 基础健康检查
         @self.app.route('/health', methods=['GET'])
         def health_check():
-            return jsonify({"status": "success", "timestamp": time.time()})
+            return success_response(timestamp=time.time())
         
         # 获取资金余额
         @self.app.route('/balance', methods=['GET'])
         def get_balance():
-            try:
-                # 调用controller获取资金余额
-                balance = self.controller.get_balance()
-                return jsonify({
-                    "status": "success",
-                    "data": balance
-                })
-            except Exception as e:
-                self.logger.add_log(f"获取资金余额失败: {str(e)}")
-                return jsonify({
-                    "status": "error",
-                    "message": f"获取资金余额失败: {str(e)}"
-                }), 500
+            return self._handle_data_request(self.controller.get_balance, "获取资金余额失败")
         
         # 获取持仓信息
         @self.app.route('/position', methods=['GET'])
         def get_position():
-            try:
-                # 调用controller获取持仓信息
-                position = self.controller.get_position()
-                return jsonify({
-                    "status": "success",
-                    "data": position
-                })
-            except Exception as e:
-                self.logger.add_log(f"获取持仓失败: {str(e)}")
-                return jsonify({
-                    "status": "error",
-                    "message": f"获取持仓失败: {str(e)}"
-                }), 500
+            return self._handle_data_request(self.controller.get_position, "获取持仓失败")
 
         # 获取今日成交
         @self.app.route('/today_trades', methods=['GET'])
         def get_today_trades():
-            try:
-                # 调用controller获取今日成交信息
-                trades = self.controller.get_today_trades()
-                return jsonify({
-                    "status": "success",
-                    "data": trades
-                })
-            except Exception as e:
-                self.logger.add_log(f"获取今日成交失败: {str(e)}")
-                return jsonify({
-                    "status": "error",
-                    "message": f"获取今日成交失败: {str(e)}"
-                }), 500
+            return self._handle_data_request(self.controller.get_today_trades, "获取今日成交失败")
 
         # 获取当前页面
         @self.app.route('/current_page', methods=['GET'])
         def get_current_page():
-            try:
-                # 调用controller获取当前页面信息
-                page_info = self.controller.get_current_page()
-                return jsonify({
-                    "status": "success",
-                    "data": page_info
-                })
-            except Exception as e:
-                self.logger.add_log(f"获取当前页面失败: {str(e)}")
-                return jsonify({
-                    "status": "error",
-                    "message": f"获取当前页面失败: {str(e)}"
-                }), 500
+            return self._handle_data_request(self.controller.get_current_page, "获取当前页面失败")
 
         # 鼠标点击
         @self.app.route('/click', methods=['GET'])
@@ -187,13 +152,13 @@ class FlaskApp:
 
                 # 参数校验
                 if x is None or y is None:
-                    return jsonify({"status": "error", "message": "x和y参数不能为空"}), 400
+                    return error_response("x和y参数不能为空", 400)
 
                 try:
                     x_int = int(x)
                     y_int = int(y)
                 except ValueError:
-                    return jsonify({"status": "error", "message": "x和y参数必须为整数"}), 400
+                    return error_response("x和y参数必须为整数", 400)
 
                 # 先激活窗口
                 self.controller.handle_activate_window()
@@ -201,13 +166,10 @@ class FlaskApp:
                 # 移动鼠标到指定坐标并点击
                 pyautogui.click(x_int, y_int)
                 self.logger.add_log(f"坐标点击: ({x_int}, {y_int})")
-                return jsonify({
-                    "status": "success",
-                    "message": f"坐标点击成功: ({x_int}, {y_int})"
-                })
+                return success_response(message=f"坐标点击成功: ({x_int}, {y_int})")
             except Exception as e:
                 self.logger.add_log(f"点击异常: {str(e)}")
-                return jsonify({"status": "error", "message": f"点击异常: {str(e)}"}), 500
+                return error_response(f"点击异常: {str(e)}", 500)
         
         # send_key
         @self.app.route('/send_key', methods=['GET'])
@@ -220,10 +182,10 @@ class FlaskApp:
                 time.sleep(0.1)
                 self.window_service.send_key(key)
                 time.sleep(0.1)
-                return jsonify({"status": "success", "message": f"已发送按键 {key}"})
+                return success_response(message=f"已发送按键 {key}")
             except Exception as e:
                 self.logger.add_log(f"按键发送失败: {str(e)}")
-                return jsonify({"status": "error", "message": f"按键发送失败: {str(e)}"})
+                return error_response(f"按键发送失败: {str(e)}")
         
         # 下单点击
         @self.app.route('/xiadan', methods=['GET'])
@@ -234,9 +196,9 @@ class FlaskApp:
             amount = request.args.get('amount')
             try:
                 if code is None:
-                    return jsonify({"status": "error", "message": "code不能为空"})
+                    return error_response("code不能为空")
                 if status is None:
-                    return jsonify({"status": "error", "message": "status不能为空,1:闪电买入,2:闪电卖出"})
+                    return error_response("status不能为空,1:闪电买入,2:闪电卖出")
                 # 先激活窗口
                 self.controller.handle_activate_window()
                 time.sleep(0.1)
@@ -256,10 +218,10 @@ class FlaskApp:
                 
                 # 下单点击
                 self.window_service.click_element(window, 1006)
-                return jsonify({"status": "success", "message": f"已发送按键 {keyStr}"})
+                return success_response(message=f"已发送按键 {keyStr}")
             except Exception as e:
                 self.logger.add_log(f"按键发送失败: {str(e)}")
-                return jsonify({"status": "error", "message": f"下单异常: {str(e)}"})
+                return error_response(f"下单异常: {str(e)}")
                
         # 撤单接口
         @self.app.route('/cancel_all_orders', methods=['GET'])
@@ -281,10 +243,7 @@ class FlaskApp:
 
             # 参数验证
             if cancel_type and cancel_type not in ['A', 'X', 'C']:
-                return jsonify({
-                    "status": "error",
-                    "message": f"type参数错误,可选值为: A(全部撤单), X(撤买), C(撤卖)"
-                }), 400
+                return error_response("type参数错误,可选值为: A(全部撤单), X(撤买), C(撤卖)", 400)
 
             try:
                 result = self.controller.handle_cancel_all_orders(cancel_type)
@@ -298,19 +257,15 @@ class FlaskApp:
                 }.get(cancel_type, "撤单")
 
                 if result:
-                    return jsonify({
-                        "status": "success",
-                        "message": f"{operation_name}操作已执行",
-                        "data": {"operation": operation_name, "type": cancel_type or 'A'}
-                    })
+                    return success_response(
+                        message=f"{operation_name}操作已执行",
+                        data={"operation": operation_name, "type": cancel_type or 'A'}
+                    )
                 else:
-                    return jsonify({
-                        "status": "error",
-                        "message": f"{operation_name}失败"
-                    })
+                    return error_response(f"{operation_name}失败")
             except Exception as e:
                 self.logger.add_log(f"撤单失败: {str(e)}")
-                return jsonify({"status": "error", "message": f"撤单失败: {str(e)}"})
+                return error_response(f"撤单失败: {str(e)}")
 
         # 下单确认
         @self.app.route('/confirm_order', methods=['GET'])
@@ -325,14 +280,14 @@ class FlaskApp:
                     try:
                         position_int = int(position)
                         if position_int not in [1, 2, 3, 4]:
-                            return jsonify({"status": "error", "message": "position参数错误,可选值为1,2,3,4"}), 400
+                            return error_response("position参数错误,可选值为1,2,3,4", 400)
                     except ValueError:
-                        return jsonify({"status": "error", "message": "position参数必须为数字"}), 400
+                        return error_response("position参数必须为数字", 400)
 
                 # 1. 选中下单确认弹窗
                 window = self.window_service.get_target_window({'class_name': '#32770', 'title':''})
                 if window is None:
-                    return jsonify({"status": "error", "message": "未找到下单确认弹窗"}), 500
+                    return error_response("未找到下单确认弹窗", 500)
 
                 # 1.5. 点击刷新按钮更新可用数量
                 self.logger.add_log(f"点击刷新按钮更新可用数量")
@@ -342,7 +297,7 @@ class FlaskApp:
                 # 2. 获取可用数量(AutomationId: 1034)
                 available_element = self.window_service.find_element_in_window(window, 1034)
                 if available_element is None:
-                    return jsonify({"status": "error", "message": "未找到可用数量元素"}), 500
+                    return error_response("未找到可用数量元素", 500)
 
                 # 读取可用数量的值
                 available_amount_str = available_element.window_text().strip()
@@ -350,13 +305,13 @@ class FlaskApp:
 
                 # 校验可用数量是否为0或空
                 if available_amount_str == '0' or available_amount_str == '':
-                    return jsonify({"status": "error", "message": f"可用数量为0,无法下单"}), 400
+                    return error_response("可用数量为0,无法下单", 400)
 
                 # 将可用数量转换为数字
                 try:
                     available_amount = int(available_amount_str)
                 except ValueError:
-                    return jsonify({"status": "error", "message": f"可用数量格式错误: {available_amount_str}"}), 500
+                    return error_response(f"可用数量格式错误: {available_amount_str}", 500)
 
                 # 计算下单数量
                 if position_int is not None:
@@ -366,10 +321,7 @@ class FlaskApp:
 
                     # 校验下单数量是否小于100股
                     if order_amount < 100:
-                        return jsonify({
-                            "status": "error",
-                            "message": f"计算后的下单数量({order_amount}股)小于100股,无法下单"
-                        }), 400
+                        return error_response(f"计算后的下单数量({order_amount}股)小于100股,无法下单", 400)
 
                     # 3. 根据仓位参数点击对应的仓位选择按钮
                     # 1对应12092, 2对应12093, 3对应12094, 4对应12095
@@ -392,18 +344,17 @@ class FlaskApp:
                 else:
                     message = f"下单确认成功,满仓,可用数量:{available_amount},下单数量:{order_amount}"
 
-                return jsonify({
-                    "status": "success",
-                    "message": message,
-                    "data": {
+                return success_response(
+                    message=message,
+                    data={
                         "available_amount": available_amount,
                         "position": position_int,
                         "order_amount": order_amount
                     }
-                })
+                )
             except Exception as e:
                 self.logger.add_log(f"下单确认失败: {str(e)}")
-                return jsonify({"status": "error", "message": f"下单确认失败: {str(e)}"}), 500
+                return error_response(f"下单确认失败: {str(e)}", 500)
 
         # 高性能代理接口
         @self.app.route('/proxy/<path:url>', methods=['GET', 'POST', 'PUT', 'DELETE'])
@@ -422,9 +373,6 @@ class FlaskApp:
             """获取代理服务的统计信息"""
             try:
                 stats = self.proxy_service.get_stats()
-                return jsonify({
-                    "status": "success",
-                    "data": stats
-                })
+                return success_response(data=stats)
             except Exception as e:
-                return jsonify({"status": "error", "message": str(e)}), 500
+                return error_response(str(e), 500)
