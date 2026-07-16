@@ -9,8 +9,11 @@
 4. 线程安全 - 支持多线程并发请求
 """
 
+import ipaddress
+import socket
+from urllib.parse import urlsplit
+
 import requests
-import urllib3
 import threading
 from datetime import datetime, timedelta
 from flask import request, Response, jsonify
@@ -18,8 +21,32 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 from src.util.logger import Logger
 
-# 禁用SSL证书验证警告
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+def _is_safe_public_host(hostname):
+    """校验目标主机是否为公网地址，阻止SSRF（内网/回环/元数据地址等）。
+
+    返回 (True, None) 表示安全，(False, 原因) 表示应拒绝。
+    """
+    if not hostname:
+        return False, "缺少目标主机"
+
+    try:
+        # 解析出所有IP，任一为非公网地址即拒绝
+        addr_infos = socket.getaddrinfo(hostname, None)
+    except socket.gaierror:
+        return False, "无法解析目标主机"
+
+    for info in addr_infos:
+        ip_str = info[4][0]
+        try:
+            ip = ipaddress.ip_address(ip_str)
+        except ValueError:
+            return False, "非法的目标地址"
+        if (ip.is_private or ip.is_loopback or ip.is_link_local or
+                ip.is_reserved or ip.is_multicast or ip.is_unspecified):
+            return False, "禁止访问内网或保留地址"
+
+    return True, None
 
 
 class ProxyService:
@@ -58,7 +85,8 @@ class ProxyService:
         )
         self.session.mount('http://', adapter)
         self.session.mount('https://', adapter)
-        self.session.verify = False
+        # 启用SSL证书校验，防止中间人攻击
+        self.session.verify = True
 
         # 设置默认请求头 - 减少每次请求的开销
         self.session.headers.update({
@@ -172,6 +200,15 @@ class ProxyService:
             target_url = f"https://{url}"
             if flask_request.query_string:
                 target_url += f"?{flask_request.query_string.decode('utf-8')}"
+
+            # SSRF防护：仅允许转发到公网主机，拒绝内网/回环/元数据等地址
+            hostname = urlsplit(target_url).hostname
+            is_safe, reason = _is_safe_public_host(hostname)
+            if not is_safe:
+                with self.stats_lock:
+                    self.stats['failed_requests'] += 1
+                self.logger.add_log(f"代理请求被拒绝(SSRF防护): {hostname} -> {reason}")
+                return jsonify({"status": "error", "message": f"禁止的代理目标: {reason}"}), 403
 
             # 对于GET请求,优先从缓存获取
             if flask_request.method == 'GET':

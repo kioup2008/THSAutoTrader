@@ -194,7 +194,7 @@ class SignalingServer:
 class WebRTCSignalingService:
     """WebRTC信令服务，用于集成到主应用程序"""
     
-    def __init__(self, host="0.0.0.0", port=8000):
+    def __init__(self, host="127.0.0.1", port=8000):
         self.host = host
         self.port = port
         self.server = SignalingServer()

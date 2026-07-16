@@ -89,18 +89,36 @@ class AutomationApp:
 
     def init_http_server(self):
         """初始化HTTP服务"""
-        flask_server = FlaskApp(host='0.0.0.0', port=5000, controller=self.controller)
+        server_config = self.controller.model.get_server_config()
+        host = server_config.get('host', '127.0.0.1')
+        port = server_config.get('port', 5000)
+        api_token = server_config.get('api_token', '')
+        allowed_origins = server_config.get('allowed_origins')
+
+        flask_server = FlaskApp(
+            host=host,
+            port=port,
+            controller=self.controller,
+            api_token=api_token,
+            allowed_origins=allowed_origins
+        )
         flask_server.run_async()
         self.log(f"HTTP服务已启动")
         self.log(f"本地访问地址：http://localhost:{flask_server.port}/health")
-        self.log(f"局域网访问地址：http://<本机IP地址>:{flask_server.port}/health")
-        self.log(f"下单接口：http://<本机IP地址>:{flask_server.port}/xiadan?code=600000&status=1")
-        self.log(f"获取持仓接口：http://<本机IP地址>:{flask_server.port}/position")
+        if host == '0.0.0.0':
+            self.log(f"局域网访问地址：http://<本机IP地址>:{flask_server.port}/health")
+            if not api_token:
+                self.log("⚠️ 警告：服务监听 0.0.0.0 但未配置 api_token，局域网内任何人都可调用下单接口，存在安全风险！")
+        self.log(f"下单接口：http://localhost:{flask_server.port}/xiadan?code=600000&status=1")
+        self.log(f"获取持仓接口：http://localhost:{flask_server.port}/position")
         return flask_server
 
     def init_signaling_server(self):
         """初始化WebRTC信令服务"""
-        signaling_service = WebRTCSignalingService(host="0.0.0.0", port=8000)
+        server_config = self.controller.model.get_server_config()
+        signaling_host = server_config.get('host', '127.0.0.1')
+        signaling_port = server_config.get('signaling_port', 8000)
+        signaling_service = WebRTCSignalingService(host=signaling_host, port=signaling_port)
         
         # 在后台线程中启动信令服务器
         def start_signaling_server():
@@ -124,8 +142,8 @@ class AutomationApp:
         )
         signaling_thread.start()
         
-        self.log(f"WebRTC信令服务已启动在端口 8000")
-        self.log(f"WebSocket端点: ws://0.0.0.0:8000")
+        self.log(f"WebRTC信令服务已启动在端口 {signaling_port}")
+        self.log(f"WebSocket端点: ws://{signaling_host}:{signaling_port}")
 
         return signaling_service
 

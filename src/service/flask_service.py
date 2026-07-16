@@ -1,6 +1,7 @@
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 import threading
+import hmac
 from src.util.logger import Logger
 import time
 import pyautogui
@@ -8,16 +9,23 @@ from src.service.window_service import WindowService
 from src.service.proxy_service import ProxyService
 
 class FlaskApp:
-    def __init__(self, host='0.0.0.0', port=5000, controller=None):
+    # 无需鉴权即可访问的接口（健康检查用于探活，不涉及敏感操作）
+    PUBLIC_ENDPOINTS = {'health_check'}
+
+    def __init__(self, host='127.0.0.1', port=5000, controller=None,
+                 api_token='', allowed_origins=None):
         """
         初始化Flask应用
         Args:
-            host (str): 监听地址，默认localhost
+            host (str): 监听地址，默认仅本机回环地址(127.0.0.1)
             port (int): 监听端口，默认5000
+            api_token (str): 接口访问令牌，为空则不启用鉴权
+            allowed_origins (list): 允许跨域的来源，None表示仅允许本机来源
         """
         self.host = host
         self.port = port
         self.controller = controller
+        self.api_token = api_token or ''
         self.window_service = WindowService()
         self.app = Flask(__name__)
         self.running = False
@@ -32,13 +40,35 @@ class FlaskApp:
             max_retries=3           # 失败自动重试3次
         )
 
-        # 配置CORS
-        CORS(self.app)
+        # 配置CORS - 仅允许受信任的来源，避免任意网站借用浏览器发起下单请求
+        if allowed_origins is None:
+            allowed_origins = ['http://localhost:5000', 'http://127.0.0.1:5000']
+        CORS(self.app, origins=allowed_origins)
 
         # 设置JSON编码
         self.app.config['JSON_AS_ASCII'] = False
 
+        # 注册鉴权钩子
+        self._register_auth()
+
         self._register_routes()
+
+    def _register_auth(self):
+        """启用基于令牌的接口鉴权（仅当配置了api_token时生效）"""
+        @self.app.before_request
+        def _check_api_token():
+            # 未配置令牌则不鉴权，保持向后兼容
+            if not self.api_token:
+                return None
+            # 放行CORS预检请求与公开接口
+            if request.method == 'OPTIONS':
+                return None
+            if request.endpoint in self.PUBLIC_ENDPOINTS:
+                return None
+            provided = request.headers.get('X-API-Token') or request.args.get('token')
+            if not provided or not hmac.compare_digest(str(provided), self.api_token):
+                return jsonify({"status": "error", "message": "未授权：缺少或无效的令牌"}), 401
+            return None
 
     def add_route(self, path, handler, methods=['GET']):
         """
