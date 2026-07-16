@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 from ..common.operation_result import OperationResult  # 从common目录导入
 
@@ -41,6 +42,12 @@ class AppModel:
                                 loaded[key][sub_key] = sub_value
                 return loaded
         except FileNotFoundError:
+            return default_config
+        except (json.JSONDecodeError, OSError) as e:
+            # 配置文件损坏或无法读取时，回退到默认配置而不是让程序崩溃
+            logging.getLogger('FileLogger').error(
+                f"加载配置文件失败，使用默认配置: {str(e)}"
+            )
             return default_config
 
     def _save_config(self):

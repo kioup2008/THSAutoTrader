@@ -42,6 +42,7 @@ class AutomationController:
             self.logger.add_log(f"成功点击control_id=1006的按钮")
         except Exception as e:
             self.logger.add_log(f"点击按钮失败: {str(e)}")
+            raise e
 
     def get_position(self):
         """获取持仓信息"""

@@ -223,7 +223,7 @@ class FlaskApp:
                 return jsonify({"status": "success", "message": f"已发送按键 {key}"})
             except Exception as e:
                 self.logger.add_log(f"按键发送失败: {str(e)}")
-                return jsonify({"status": "error", "message": f"按键发送失败: {str(e)}"})
+                return jsonify({"status": "error", "message": f"按键发送失败: {str(e)}"}), 500
         
         # 下单点击
         @self.app.route('/xiadan', methods=['GET'])
@@ -234,9 +234,9 @@ class FlaskApp:
             amount = request.args.get('amount')
             try:
                 if code is None:
-                    return jsonify({"status": "error", "message": "code不能为空"})
+                    return jsonify({"status": "error", "message": "code不能为空"}), 400
                 if status is None:
-                    return jsonify({"status": "error", "message": "status不能为空,1:闪电买入,2:闪电卖出"})
+                    return jsonify({"status": "error", "message": "status不能为空,1:闪电买入,2:闪电卖出"}), 400
                 # 先激活窗口
                 self.controller.handle_activate_window()
                 time.sleep(0.1)
@@ -258,8 +258,8 @@ class FlaskApp:
                 self.window_service.click_element(window, 1006)
                 return jsonify({"status": "success", "message": f"已发送按键 {keyStr}"})
             except Exception as e:
-                self.logger.add_log(f"按键发送失败: {str(e)}")
-                return jsonify({"status": "error", "message": f"下单异常: {str(e)}"})
+                self.logger.add_log(f"下单异常: {str(e)}")
+                return jsonify({"status": "error", "message": f"下单异常: {str(e)}"}), 500
                
         # 撤单接口
         @self.app.route('/cancel_all_orders', methods=['GET'])
@@ -307,10 +307,10 @@ class FlaskApp:
                     return jsonify({
                         "status": "error",
                         "message": f"{operation_name}失败"
-                    })
+                    }), 500
             except Exception as e:
                 self.logger.add_log(f"撤单失败: {str(e)}")
-                return jsonify({"status": "error", "message": f"撤单失败: {str(e)}"})
+                return jsonify({"status": "error", "message": f"撤单失败: {str(e)}"}), 500
 
         # 下单确认
         @self.app.route('/confirm_order', methods=['GET'])
