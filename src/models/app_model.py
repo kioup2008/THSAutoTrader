@@ -26,6 +26,21 @@ class AppModel:
             'window_monitor': {
                 'enabled': True,           # 是否启用窗口监控
                 'check_interval': 5        # 检查间隔（秒）
+            },
+            'server': {
+                # 默认仅监听本机回环地址，避免局域网内任何人都能调用下单接口。
+                # 如需局域网访问，请显式改为 '0.0.0.0' 并务必配置 api_token。
+                'host': '127.0.0.1',
+                'port': 5000,
+                'signaling_port': 8000,
+                # 为空表示不启用鉴权；一旦设置，除 /health 外所有接口都需携带该令牌
+                # （请求头 X-API-Token 或查询参数 token）。
+                'api_token': '',
+                # 允许跨域的来源；默认仅允许本机来源，防止任意网站借用浏览器发起下单请求。
+                'allowed_origins': [
+                    'http://localhost:5000',
+                    'http://127.0.0.1:5000'
+                ]
             }
         }
         try:
@@ -62,6 +77,19 @@ class AppModel:
         return self._config.get('window_monitor', {
             'enabled': True,
             'check_interval': 5
+        })
+
+    def get_server_config(self):
+        """获取HTTP/信令服务的网络与鉴权配置"""
+        return self._config.get('server', {
+            'host': '127.0.0.1',
+            'port': 5000,
+            'signaling_port': 8000,
+            'api_token': '',
+            'allowed_origins': [
+                'http://localhost:5000',
+                'http://127.0.0.1:5000'
+            ]
         })
 
     def set_window_monitor_enabled(self, enabled: bool):
